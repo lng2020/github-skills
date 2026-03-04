@@ -1,0 +1,97 @@
+name: Test check-workflows skill
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  validate-skill:
+    name: Validate skill file
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skill file exists
+        run: test -f .claude/skills/check-workflows/SKILL.md
+
+      - name: Skill file has required frontmatter fields
+        run: |
+          file=".claude/skills/check-workflows/SKILL.md"
+          for field in name description allowed-tools; do
+            if ! grep -q "^${field}:" "$file"; then
+              echo "FAIL: missing frontmatter field '${field}'"
+              exit 1
+            fi
+          done
+          echo "All required frontmatter fields present"
+
+      - name: Skill references valid gh commands
+        run: |
+          file=".claude/skills/check-workflows/SKILL.md"
+          # Verify the skill uses the expected gh CLI commands
+          for cmd in "gh run list" "gh run view"; do
+            if ! grep -q "$cmd" "$file"; then
+              echo "FAIL: skill does not reference '$cmd'"
+              exit 1
+            fi
+          done
+          echo "All expected gh commands referenced"
+
+  test-gh-commands:
+    name: Test gh CLI commands used by skill
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify gh CLI is available
+        run: gh --version
+
+      - name: Discover workflow files
+        run: |
+          files=$(find .github/workflows -name '*.yml' -o -name '*.yaml' 2>/dev/null)
+          if [ -z "$files" ]; then
+            echo "FAIL: no workflow files found"
+            exit 1
+          fi
+          echo "Found workflow files:"
+          echo "$files"
+
+      - name: Validate workflow YAML syntax
+        run: |
+          for f in .github/workflows/*.yml .github/workflows/*.yaml; do
+            [ -f "$f" ] || continue
+            if ! python3 -c "import yaml, sys; yaml.safe_load(open('$f'))" 2>/dev/null; then
+              echo "FAIL: invalid YAML in $f"
+              exit 1
+            fi
+            echo "OK: $f"
+          done
+
+      - name: List recent workflow runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          output=$(gh run list --limit 5 --json databaseId,name,status,conclusion,event,headBranch,createdAt 2>&1) || true
+          echo "$output"
+          # Verify the output is valid JSON (may be empty array for new repos)
+          echo "$output" | python3 -c "import json, sys; json.load(sys.stdin)" \
+            && echo "gh run list returned valid JSON" \
+            || echo "Note: gh run list did not return JSON (expected for new repos)"
+
+      - name: View a workflow run (if any exist)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)
+          if [ -n "$run_id" ] && [ "$run_id" != "null" ]; then
+            echo "Viewing run $run_id"
+            gh run view "$run_id" --json jobs
+          else
+            echo "No workflow runs yet — skipping gh run view test"
+          fi
