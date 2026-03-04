@@ -18,11 +18,11 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Skill file exists
-        run: test -f .claude/skills/check-workflows/SKILL.md
+        run: test -f check-workflows/SKILL.md
 
       - name: Skill file has required frontmatter fields
         run: |
-          file=".claude/skills/check-workflows/SKILL.md"
+          file="check-workflows/SKILL.md"
           for field in name description allowed-tools; do
             if ! grep -q "^${field}:" "$file"; then
               echo "FAIL: missing frontmatter field '${field}'"
@@ -33,7 +33,7 @@ jobs:
 
       - name: Skill references valid gh commands
         run: |
-          file=".claude/skills/check-workflows/SKILL.md"
+          file="check-workflows/SKILL.md"
           # Verify the skill uses the expected gh CLI commands
           for cmd in "gh run list" "gh run view"; do
             if ! grep -q "$cmd" "$file"; then
